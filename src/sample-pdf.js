@@ -108,32 +108,29 @@ function renderSamplePage2ScannedVisual() {
   ctx.fillStyle = '#FCFBFA';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  ctx.fillStyle = '#141414';
-  ctx.font = 'bold 48px "Sarabun", "IBM Plex Sans Thai", sans-serif';
-  ctx.fillText('บันทึกข้อความ (หน้าสแกนรูปภาพ)', 110, 170);
-
+  // Outer form box border (tests solid border erasure before OCR)
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 2;
+  ctx.strokeRect(85, 95, 1020, 740);
+
+  ctx.fillStyle = '#141414';
+  ctx.font = 'bold 46px "Sarabun", "IBM Plex Sans Thai", sans-serif';
+  ctx.fillText('ใบสมัครเข้ารับการศึกษาอบรม (หน้าสแกน OCR)', 120, 175);
+
   ctx.beginPath();
-  ctx.moveTo(110, 200);
-  ctx.lineTo(1080, 200);
+  ctx.moveTo(110, 205);
+  ctx.lineTo(1080, 205);
   ctx.stroke();
 
-  ctx.font = '34px "Sarabun", "IBM Plex Sans Thai", sans-serif';
-  const lines = [
-    'ส่วนราชการ  สำนักงานพัฒนาระบบเอกสารดิจิทัล',
-    'วันที่  14 ธันวาคม 2569',
-    'เรื่อง  ทดสอบการรู้จำอักษรไทยด้วย Thai OCR ในเบราว์เซอร์',
-    '',
-    'หน้านี้ไม่มีชั้นข้อความในไฟล์ PDF แต่เป็นภาพสแกนทั้งหน้า',
-    'ระบบจะตรวจพบอัตโนมัติและใช้ Tesseract Thai OCR อ่านข้อความ',
-    'ภาษาไทย พร้อมจัดเรียงสระอำและวรรณยุกต์ให้ถูกต้องก่อนส่งออก',
-    'เป็นไฟล์ Microsoft Word (.docx) เพื่อแก้ไขต่อได้ทันที',
-  ];
+  ctx.font = '32px "Sarabun", "IBM Plex Sans Thai", sans-serif';
+  ctx.fillText('หลักสูตร ........................................................................................', 120, 280);
+  ctx.fillText('ชื่อ-นามสกุล .................................................. ตำแหน่ง .........................', 120, 355);
+  ctx.fillText('หรือสามารถเข้าอบรมได้ช่วงเดือน .............................. (ส่ง FAX ล่วงหน้าได้ทันที)', 120, 430);
 
-  lines.forEach((line, i) => {
-    ctx.fillText(line, 110, 285 + i * 62);
-  });
+  ctx.fillText('หน่วยงาน: สำนักงานพัฒนาระบบเอกสารดิจิทัล', 120, 520);
+  ctx.fillText('วันที่: 14 ธันวาคม 2569', 120, 585);
+  ctx.fillText('หน้านี้เป็นภาพสแกนทั้งหน้าพร้อมเส้นประกรอกข้อมูลและกรอบเส้นขอบ', 120, 665);
+  ctx.fillText('ระบบจะลบเส้นประ/เส้นขอบก่อนอ่านด้วย Thai OCR (Best) เพื่อความแม่นยำสูงสุด', 120, 730);
 
   return canvas;
 }

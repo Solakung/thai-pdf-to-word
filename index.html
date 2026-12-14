@@ -177,21 +177,35 @@
             </div>
             <div class="grid-2">
               <div class="field-group">
+                <label class="field-label" for="opt-ocr-model">โมเดล Thai OCR</label>
+                <select class="select" id="opt-ocr-model">
+                  <option value="best" selected>Best (แม่นยำสูง — แนะนำ)</option>
+                  <option value="fast">Fast (เร็วกว่า)</option>
+                </select>
+              </div>
+              <div class="field-group">
                 <label class="field-label" for="opt-ocr-lang">ภาษา OCR</label>
                 <select class="select" id="opt-ocr-lang">
                   <option value="tha+eng" selected>ไทย + อังกฤษ</option>
                   <option value="tha">ภาษาไทยล้วน</option>
                 </select>
               </div>
-              <div class="field-group">
-                <label class="field-label" for="opt-ocr-scale">ความคมชัด OCR</label>
-                <select class="select" id="opt-ocr-scale">
-                  <option value="2.0">2.0x (เร็ว)</option>
-                  <option value="2.5" selected>2.5x (แนะนำ)</option>
-                  <option value="3.0">3.0x (คมชัดสูง)</option>
-                </select>
-              </div>
             </div>
+            <div class="field-group">
+              <label class="field-label" for="opt-ocr-scale">ความละเอียดภาพก่อน OCR</label>
+              <select class="select" id="opt-ocr-scale">
+                <option value="2.5">2.5x (เร็ว)</option>
+                <option value="3.0" selected>3.0x (แนะนำ ~220 DPI)</option>
+                <option value="3.5">3.5x (ตัวอักษรเล็ก/คมชัดสูง)</option>
+              </select>
+            </div>
+            <label class="check-item">
+              <input type="checkbox" id="opt-clean-form-lines" checked />
+              <span>
+                ลบเส้นประกรอกข้อมูล (……) และเส้นขอบก่อน OCR
+                <small>ป้องกัน OCR อ่านเส้นประเป็นตัวเลขมั่วในแบบฟอร์มราชการ/ใบสมัคร</small>
+              </span>
+            </label>
             <label class="check-item">
               <input type="checkbox" id="opt-ocr-enhance" checked />
               <span>ปรับคอนทราสต์และลดพื้นหลังก่อนทำ Thai OCR</span>

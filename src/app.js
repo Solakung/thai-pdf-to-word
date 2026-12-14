@@ -54,8 +54,10 @@ const el = {
   optFontSize: document.getElementById('opt-font-size'),
   optPageSize: document.getElementById('opt-page-size'),
   optPageRange: document.getElementById('opt-page-range'),
+  optOcrModel: document.getElementById('opt-ocr-model'),
   optOcrLang: document.getElementById('opt-ocr-lang'),
   optOcrScale: document.getElementById('opt-ocr-scale'),
+  optCleanFormLines: document.getElementById('opt-clean-form-lines'),
   optOcrEnhance: document.getElementById('opt-ocr-enhance'),
 
   convertBtn: document.getElementById('convert-btn'),
@@ -471,9 +473,11 @@ async function runConversion() {
   try {
     const result = await processPdfDocument(state.fileBytes, {
       mode: getSelectedMode(),
+      ocrModel: el.optOcrModel.value,
       ocrLang: el.optOcrLang.value,
-      ocrScale: parseFloat(el.optOcrScale.value) || 2.5,
+      ocrScale: parseFloat(el.optOcrScale.value) || 3.0,
       enhanceOcrImage: el.optOcrEnhance.checked,
+      cleanFormLines: el.optCleanFormLines.checked,
       detectTables: el.optDetectTables.checked,
       pageRange: el.optPageRange.value.trim(),
       thaiFixOptions: {

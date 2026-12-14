@@ -344,9 +344,21 @@ export function fixThaiText(input, options = {}) {
       return base + fv;
     });
 
-    // In OCR mode, Tesseract often inserts a single space between Thai words/syllables.
-    // Collapse single spaces between Thai characters (keep double+ spaces as intentional phrase gaps).
+    // In OCR mode, clean residual dotted-line hallucinations and stray spaces between Thai words.
     if (ocrMode) {
+      // Replace long hallucinated dot-line digit/Thai-digit soup (e.g. 2020620600206060 or ๐ต๖๐๐๐๐๓๐๐๐๐)
+      text = text.replace(/[0-9๐-๙]{12,}/g, (match) => {
+        // Real Thai IDs are 13 digits and phone numbers are 9-10 digits; dot-line soup is usually 14+ chars
+        // or heavily dominated by 0,2,5,6,๐,๓,๖
+        const soupChars = (match.match(/[0256๐๓๖]/g) || []).length;
+        if (match.length >= 15 || (match.length >= 12 && soupChars / match.length >= 0.72)) {
+          stats.thaiSpacesCleaned++;
+          return ' ………… ';
+        }
+        return match;
+      });
+
+      // Collapse single spaces between Thai characters (keep double+ spaces as intentional phrase gaps).
       const ocrThaiSingleSpaceRe = new RegExp(
         `([${THAI_CONSONANT}${THAI_COMBINING}\u0E30\u0E32\u0E33\u0E45]) ([${THAI_CONSONANT}${THAI_LEADING_VOWEL}])`,
         'g'
@@ -359,6 +371,9 @@ export function fixThaiText(input, options = {}) {
           return a + b;
         });
       } while (text !== prev);
+
+      // Normalize multiple spaces around ellipsis fill-in blanks
+      text = text.replace(/\s*…{3,}\s*/g, (m) => ` ${m.trim()} `);
     }
   }
 

@@ -14,6 +14,7 @@ import {
 import { buildPageBlocks, detectRuledTables } from '../src/table-detector.js';
 import { buildDocxBytes } from '../src/docx-builder.js';
 import { parsePageRange } from '../src/pdf-processor.js';
+import { eraseDottedFillLines, isLikelyOcrNoise } from '../src/ocr-engine.js';
 
 test('fixThaiText repairs Windows & Mac Thai PUA glyphs (U+F700-F71A, U+F884-F89F)', () => {
   const broken = 'เอกสารตัวอย\uF70Aางน\u0E35\uF714 ประช\uF718ม \uF700านข\uF70Bอมูล \uF70Fาติ ป\uF701ด ฟอนต\uF70E เป\uF712น ผ\uF88Bาน ผ\uF88Eา';
@@ -210,3 +211,74 @@ print('DOCX_VALID_OK')
     unlinkSync(tmpPath);
   }
 });
+
+test('eraseDottedFillLines removes horizontal dotted fill-in lines while preserving Thai vowel marks above consonants', () => {
+  const w = 260;
+  const h = 100;
+  const gray = new Uint8Array(w * h).fill(255);
+
+  // Draw a tall Thai consonant block at x=20..32, y=40..68 AND a small tone/vowel dot directly above it at x=24..28, y=28..32
+  for (let y = 40; y <= 68; y++) {
+    for (let x = 20; x <= 32; x++) gray[y * w + x] = 20;
+  }
+  for (let y = 28; y <= 32; y++) {
+    for (let x = 24; x <= 28; x++) gray[y * w + x] = 20;
+  }
+
+  // Draw a dotted fill-in line of 12 dots at y=60..62, x=60, 70, 80, ..., 170 (blank above & below)
+  for (let i = 0; i < 12; i++) {
+    const dx = 60 + i * 10;
+    for (let y = 60; y <= 62; y++) {
+      for (let x = dx; x <= dx + 2; x++) gray[y * w + x] = 20;
+    }
+  }
+
+  const erased = eraseDottedFillLines(gray, w, h, 3.0);
+  assert.equal(erased.length, 1);
+  assert.equal(erased[0].dotCount, 12);
+  // Dotted fill-in pixels are erased to white
+  assert.equal(gray[61 * w + 61], 255);
+  assert.equal(gray[61 * w + 171], 255);
+  // Thai combining mark above the consonant is preserved untouched
+  assert.equal(gray[30 * w + 26], 20);
+});
+
+test('isLikelyOcrNoise filters border/dot-line garbage while preserving real Thai and English tokens', () => {
+  assert.equal(isLikelyOcrNoise('"-', 45), true);
+  assert.equal(isLikelyOcrNoise('=', 50), true);
+  assert.equal(isLikelyOcrNoise('od', 42), true);
+  assert.equal(isLikelyOcrNoise('oad', 38), true);
+  assert.equal(isLikelyOcrNoise('2020620600206060306635603586', 55), true);
+  assert.equal(isLikelyOcrNoise('๐ต๖๐๐๐๐๓๐๐๐๐๓๓๐๓๓๓๐', 60), true);
+
+  assert.equal(isLikelyOcrNoise('ใบสมัครเข้ารับการศึกษาอบรม', 88), false);
+  assert.equal(isLikelyOcrNoise('หลักสูตร', 91), false);
+  assert.equal(isLikelyOcrNoise('FAX', 85), false);
+  assert.equal(isLikelyOcrNoise('2569', 92), false);
+});
+
+test('fixThaiText ocrMode cleans residual dotted-line digit soup into clean fill-in blanks', () => {
+  const res = fixThaiText('หลักสูตร2020620600206060306635603586และช่วงเดือน๐๐๐๐๓๐๐๐๐๓๓๐๓๓๓๐', { ocrMode: true });
+  assert.equal(res.text.includes('2020620600'), false);
+  assert.equal(res.text.includes('…………'), true);
+});
+
+test('detectRuledTables rejects sparse 7-column form-frame grids and keeps form lines clean', () => {
+  // Simulate a form outer frame with 7 vertical lines where only col 0 has text (sparse < 25%)
+  const vectorLines = {
+    hLines: [
+      { pos: 100, start: 40, end: 540 },
+      { pos: 180, start: 40, end: 540 },
+      { pos: 240, start: 40, end: 540 },
+    ],
+    vLines: [40, 260, 300, 340, 380, 420, 460, 540].map((x) => ({ pos: x, start: 100, end: 240 })),
+  };
+  const items = [
+    { str: 'ใบสมัครเข้ารับการศึกษาอบรม', x: 55, y: 140, width: 160, height: 14, fontSize: 14 },
+    { str: 'หลักสูตร', x: 55, y: 210, width: 60, height: 12, fontSize: 12 },
+  ];
+
+  const { tables } = detectRuledTables(vectorLines, items);
+  assert.equal(tables.length, 0);
+});
+

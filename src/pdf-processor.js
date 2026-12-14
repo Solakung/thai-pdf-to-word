@@ -323,8 +323,10 @@ export async function processPdfDocument(pdfData, options = {}) {
   const {
     mode = 'auto',
     ocrLang = 'tha+eng',
-    ocrScale = 2.5,
+    ocrModel = 'best',
+    ocrScale = 3.0,
     enhanceOcrImage = true,
+    cleanFormLines = true,
     detectTables = true,
     pageRange = '',
     thaiFixOptions = {},
@@ -402,21 +404,24 @@ export async function processPdfDocument(pdfData, options = {}) {
         currentIndex: idx + 1,
         totalTargetPages: targetPages.length,
         percent: basePct + 2,
-        message: `หน้า ${pageNum}: กำลังเรนเดอร์ภาพความละเอียดสูงสำหรับ Thai OCR...`,
+        message: `หน้า ${pageNum}: กำลังเรนเดอร์ภาพความละเอียดสูง (${ocrScale}x) และทำความสะอาดเส้นแบบฟอร์ม...`,
       });
 
       const { canvas } = await renderPageToCanvas(page, ocrScale);
 
       const ocrResult = await recognizePageCanvas(canvas, {
         lang: ocrLang,
+        model: ocrModel,
         scale: ocrScale,
         enhanceImage: enhanceOcrImage,
+        cleanFormLines,
         onProgress: (info) => {
           const ocrSubPct = Math.round((info.progress || 0) * (80 / targetPages.length));
+          const modelLabel = ocrModel === 'fast' ? 'Fast' : 'Best';
           const label =
             info.status === 'recognizing text'
-              ? `หน้า ${pageNum}: กำลังอ่านอักษรไทย (Thai OCR) ${Math.round((info.progress || 0) * 100)}%`
-              : `หน้า ${pageNum}: กำลังเตรียมโมเดลภาษาไทย (${info.status})...`;
+              ? `หน้า ${pageNum}: กำลังอ่านอักษรไทย (Thai OCR ${modelLabel}) ${Math.round((info.progress || 0) * 100)}%`
+              : `หน้า ${pageNum}: กำลังโหลดโมเดล Thai OCR (${modelLabel}: ${info.status})...`;
           emitProgress({
             phase: 'ocr',
             pageNum,
@@ -440,6 +445,7 @@ export async function processPdfDocument(pdfData, options = {}) {
     const { blocks, stats } = buildPageBlocks(finalItems, vectorLines, {
       pageWidth: viewport.width,
       detectTables,
+      isOcr: method === 'ocr',
       thaiFixOptions: pageFixOptions,
     });
 

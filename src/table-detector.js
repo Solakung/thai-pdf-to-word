@@ -5,8 +5,10 @@
  * with headings and body paragraphs:
  *  1. Ruled Tables: Built from vector horizontal/vertical line segments
  *     extracted from PDF graphics operators (supports colSpan/rowSpan).
+ *     Hardened against form checkboxes, short underlines, and empty sliver columns.
  *  2. Borderless Tables: Built from whitespace-aligned multi-column text lines
  *     when consistent column gutters appear across consecutive rows.
+ *     Hardened against OCR scatter and form fill-in lines.
  *
  * Coordinate system: All inputs use normalized top-down page coordinates
  * where `y = 0` is top of page and `y` increases downward.
@@ -34,6 +36,23 @@ function clusterCoords(values, tolerance = 4) {
     }
   }
   return clusters.map((c) => c.reduce((s, v) => s + v, 0) / c.length);
+}
+
+/**
+ * Collapse grid boundary coordinates that are closer than `minSpacing` (e.g., double borders
+ * or checkbox edges inside a form frame) so sliver ghost columns are never formed.
+ */
+function collapseCloseCoords(sortedCoords, minSpacing) {
+  if (sortedCoords.length < 2) return sortedCoords;
+  const result = [sortedCoords[0]];
+  for (let i = 1; i < sortedCoords.length; i++) {
+    if (sortedCoords[i] - result[result.length - 1] < minSpacing) {
+      result[result.length - 1] = (result[result.length - 1] + sortedCoords[i]) * 0.5;
+    } else {
+      result.push(sortedCoords[i]);
+    }
+  }
+  return result;
 }
 
 /**
@@ -79,15 +98,13 @@ export function groupItemsIntoLines(items) {
   const valid = (items || []).filter((it) => it && typeof it.str === 'string' && it.str.length > 0);
   if (!valid.length) return [];
 
-  // Sort primarily by top-down Y, then left-to-right X
   const sorted = [...valid].sort((a, b) => a.y - b.y || a.x - b.x);
   const lines = [];
 
   for (const item of sorted) {
     const fontSize = Math.max(6, item.fontSize || item.height || 12);
-    const yTol = Math.max(3.5, fontSize * 0.48);
+    const yTol = Math.max(4, fontSize * 0.52);
 
-    // Find closest existing line on roughly the same baseline
     let bestLine = null;
     let bestDist = Infinity;
     for (let i = lines.length - 1; i >= Math.max(0, lines.length - 8); i--) {
@@ -100,8 +117,7 @@ export function groupItemsIntoLines(items) {
 
     if (bestLine) {
       bestLine.items.push(item);
-      // Keep baseline anchored to non-combining glyphs where possible
-      if (!COMBINING_START_RE.test(item.str)) {
+      if (!COMBINING_START_RE.test(item.str) && !item.isFillBlank) {
         const count = bestLine.items.length;
         bestLine.y = (bestLine.y * (count - 1) + item.y) / count;
       }
@@ -117,7 +133,6 @@ export function groupItemsIntoLines(items) {
     }
   }
 
-  // Sort items within each line left-to-right and compute line metrics
   return lines
     .sort((a, b) => a.y - b.y)
     .map((line) => {
@@ -137,6 +152,7 @@ export function groupItemsIntoLines(items) {
         xEnd: last.x + (last.width || 0),
         fontSize: avgFontSize,
         isBold: boldChars / totalChars >= 0.65,
+        hasFillBlank: line.items.some((it) => it.isFillBlank),
         items: line.items,
         text: joinLineItems(line.items),
       };
@@ -164,7 +180,6 @@ export function joinLineItems(items) {
       const prevEndsSpace = /\s$/.test(result);
       const curStartsSpace = /^\s/.test(str);
 
-      // Thai characters are tightly packed; require a meaningful gap (~0.24em) to insert a space
       const spaceThreshold = Math.max(2.2, fontSize * 0.24);
       if (!isCombining && !prevEndsSpace && !curStartsSpace && gap > spaceThreshold) {
         result += ' ';
@@ -183,18 +198,49 @@ export function joinLineItems(items) {
 }
 
 /**
+ * Prune completely empty columns from a simple unmerged table so empty ghost columns
+ * don't clutter the Word output.
+ */
+function pruneEmptyTableColumns(rows, colRatios) {
+  if (!rows.length) return { rows, colRatios };
+  const hasMerged = rows.some((r) => r.some((c) => (c.colSpan || 1) > 1 || (c.rowSpan || 1) > 1));
+  if (hasMerged) return { rows, colRatios };
+
+  const numCols = rows[0].length;
+  if (numCols <= 2 || rows.some((r) => r.length !== numCols)) {
+    return { rows, colRatios };
+  }
+
+  const keepIdx = [];
+  for (let c = 0; c < numCols; c++) {
+    const hasContent = rows.some((r) => (r[c]?.text || '').trim().length > 0);
+    if (hasContent) keepIdx.push(c);
+  }
+
+  if (keepIdx.length === numCols || keepIdx.length < 2) {
+    return { rows, colRatios };
+  }
+
+  const prunedRows = rows.map((r) => keepIdx.map((c) => r[c]));
+  const prunedRatios = Array.isArray(colRatios)
+    ? keepIdx.map((c) => colRatios[c] || 0.1)
+    : colRatios;
+  return { rows: prunedRows, colRatios: prunedRatios };
+}
+
+/**
  * Detect ruled table grids from extracted PDF vector lines.
- * `vectorLines`: `{ hLines: [{ pos: y, start: x1, end: x2 }], vLines: [{ pos: x, start: y1, end: y2 }] }`
+ * Hardened to ignore small form checkboxes, short underlines, and sparse page-frame boxes.
  */
 export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
-  const hMerged = mergeSegments(vectorLines?.hLines || [], 3.5, 6).filter((s) => s.end - s.start >= 30);
-  const vMerged = mergeSegments(vectorLines?.vLines || [], 3.5, 6).filter((s) => s.end - s.start >= 16);
+  // Ignore tiny checkbox/underline strokes (< 42pt horizontal or < 22pt vertical)
+  const hMerged = mergeSegments(vectorLines?.hLines || [], 3.5, 6).filter((s) => s.end - s.start >= 42);
+  const vMerged = mergeSegments(vectorLines?.vLines || [], 3.5, 6).filter((s) => s.end - s.start >= 22);
 
   if (hMerged.length < 2 || vMerged.length < 2) {
     return { tables: [], consumedItemIds: new Set(), stats: createEmptyFixStats() };
   }
 
-  // Build bipartite adjacency between intersecting horizontal & vertical lines
   const tol = 6;
   const intersects = (h, v) =>
     v.pos >= h.start - tol &&
@@ -246,11 +292,11 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
   const totalStats = createEmptyFixStats();
 
   for (const comp of components) {
-    const rowYs = clusterCoords(comp.hLines.map((h) => h.pos), 4);
-    const colXs = clusterCoords(comp.vLines.map((v) => v.pos), 4);
+    const rowYs = collapseCloseCoords(clusterCoords(comp.hLines.map((h) => h.pos), 4), 12);
+    const colXs = collapseCloseCoords(clusterCoords(comp.vLines.map((v) => v.pos), 4), 20);
 
+    // Require at least 2 rows x 2 cols (3 lines each) or 2x3 / 3x2
     if (rowYs.length < 3 || colXs.length < 3) {
-      // Need at least 2 rows x 2 cols (3 grid lines each) to avoid single boxed callouts
       if (!(rowYs.length >= 2 && colXs.length >= 3) && !(rowYs.length >= 3 && colXs.length >= 2)) {
         continue;
       }
@@ -261,9 +307,8 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
     const minY = rowYs[0];
     const maxY = rowYs[rowYs.length - 1];
 
-    if (maxX - minX < 50 || maxY - minY < 20) continue;
+    if (maxX - minX < 60 || maxY - minY < 24) continue;
 
-    // Collect all text items falling inside the grid bounding box
     const pad = 4;
     const gridItems = [];
     for (let idx = 0; idx < textItems.length; idx++) {
@@ -281,7 +326,6 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
     const numRows = rowYs.length - 1;
     const numCols = colXs.length - 1;
 
-    // Helper: check if an internal vertical divider exists between col c and c+1 on row r
     const hasVerticalWall = (r, cLineIdx) => {
       const x = colXs[cLineIdx];
       const yTop = rowYs[r];
@@ -289,12 +333,11 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
       const segHeight = yBot - yTop;
       return comp.vLines.some(
         (v) =>
-          Math.abs(v.pos - x) <= 5 &&
+          Math.abs(v.pos - x) <= 6 &&
           Math.min(v.end, yBot) - Math.max(v.start, yTop) >= segHeight * 0.55
       );
     };
 
-    // Helper: check if an internal horizontal divider exists between row r and r+1 on col c
     const hasHorizontalWall = (rLineIdx, c) => {
       const y = rowYs[rLineIdx];
       const xLeft = colXs[c];
@@ -302,26 +345,26 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
       const segWidth = xRight - xLeft;
       return comp.hLines.some(
         (h) =>
-          Math.abs(h.pos - y) <= 5 &&
+          Math.abs(h.pos - y) <= 6 &&
           Math.min(h.end, xRight) - Math.max(h.start, xLeft) >= segWidth * 0.55
       );
     };
 
     const occupied = Array.from({ length: numRows }, () => Array(numCols).fill(false));
     const tableRows = [];
+    const candidateConsumed = [];
+    const candidateStats = createEmptyFixStats();
 
     for (let r = 0; r < numRows; r++) {
       const rowCells = [];
       for (let c = 0; c < numCols; c++) {
         if (occupied[r][c]) continue;
 
-        // Expand colSpan if no internal vertical border
         let colSpan = 1;
         while (c + colSpan < numCols && !occupied[r][c + colSpan] && !hasVerticalWall(r, c + colSpan)) {
           colSpan++;
         }
 
-        // Expand rowSpan if no internal horizontal border across full colSpan
         let rowSpan = 1;
         while (r + rowSpan < numRows) {
           let openBelow = true;
@@ -355,19 +398,18 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
             gi.cy <= cellMaxY + 2
           ) {
             cellItems.push(gi.item);
-            consumedItemIds.add(gi.idx);
+            candidateConsumed.push(gi.idx);
           }
         }
 
         const cellLines = groupItemsIntoLines(cellItems);
         const rawCellText = cellLines.map((l) => l.text).join('\n');
         const fixed = fixThaiText(rawCellText, thaiFixOptions);
-        mergeFixStats(totalStats, fixed.stats);
+        mergeFixStats(candidateStats, fixed.stats);
 
         const boldCount = cellLines.filter((l) => l.isBold).length;
         const isBold = cellLines.length > 0 && boldCount / cellLines.length >= 0.6;
 
-        // Estimate alignment inside cell
         let align = 'left';
         if (cellLines.length > 0) {
           const avgLeftGap = cellLines.reduce((s, l) => s + (l.xStart - cellMinX), 0) / cellLines.length;
@@ -392,15 +434,34 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
       tableRows.push(rowCells);
     }
 
-    // Filter out completely empty ghost rows
     const nonEmptyRows = tableRows.filter((row) => row.some((c) => c.text.trim().length > 0));
     if (nonEmptyRows.length < 2) continue;
 
-    const totalWidth = maxX - minX || 1;
-    const colRatios = [];
-    for (let c = 0; c < numCols; c++) {
-      colRatios.push((colXs[c + 1] - colXs[c]) / totalWidth);
+    // Validate table quality: reject sparse form frames / checkbox clusters
+    let totalCells = 0;
+    let filledCells = 0;
+    for (const row of nonEmptyRows) {
+      for (const cell of row) {
+        totalCells++;
+        if (cell.text.trim().length > 0) filledCells++;
+      }
     }
+    const fillDensity = totalCells > 0 ? filledCells / totalCells : 0;
+    if (filledCells < 4) continue;
+    if (numCols >= 5 && fillDensity < 0.35) continue;
+    if (numCols >= 3 && fillDensity < 0.25) continue;
+
+    const totalWidth = maxX - minX || 1;
+    const rawRatios = [];
+    for (let c = 0; c < numCols; c++) {
+      rawRatios.push((colXs[c + 1] - colXs[c]) / totalWidth);
+    }
+
+    const { rows: finalRows, colRatios } = pruneEmptyTableColumns(nonEmptyRows, rawRatios);
+
+    // Commit consumed items & stats only after table passes validation
+    for (const idx of candidateConsumed) consumedItemIds.add(idx);
+    mergeFixStats(totalStats, candidateStats);
 
     tables.push({
       type: 'table',
@@ -409,7 +470,7 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
       yBottom: maxY,
       colRatios,
       hasHeader: true,
-      rows: nonEmptyRows,
+      rows: finalRows,
     });
   }
 
@@ -419,11 +480,14 @@ export function detectRuledTables(vectorLines, textItems, thaiFixOptions = {}) {
 /**
  * Split a line's items into column segments separated by wide horizontal gaps.
  */
-function splitLineIntoSegments(line) {
+function splitLineIntoSegments(line, isOcr = false) {
   const items = line.items;
   if (!items.length) return [];
 
-  const gapThreshold = Math.max(18, line.fontSize * 1.75);
+  const gapThreshold = isOcr
+    ? Math.max(26, line.fontSize * 2.3)
+    : Math.max(18, line.fontSize * 1.75);
+
   const segments = [];
   let curItems = [items[0]];
   let curEnd = items[0].x + (items[0].width || 0);
@@ -464,6 +528,7 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
   const {
     pageWidth = 595,
     detectTables = true,
+    isOcr = false,
     thaiFixOptions = {},
   } = options;
 
@@ -481,7 +546,6 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
   const remainingItems = textItems.filter((_, idx) => !consumedIds.has(idx));
   const lines = groupItemsIntoLines(remainingItems);
 
-  // Compute median body font size for heading detection
   const fontSizes = lines.map((l) => l.fontSize).sort((a, b) => a - b);
   const medianFontSize = fontSizes.length
     ? fontSizes[Math.floor(fontSizes.length / 2)]
@@ -489,19 +553,20 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
 
   const blocks = [...ruledTables];
 
-  // Scan remaining lines for borderless tables (contiguous runs of multi-segment aligned lines)
   let i = 0;
   while (i < lines.length) {
     if (detectTables) {
       const runLines = [];
       let j = i;
       while (j < lines.length) {
-        const segs = splitLineIntoSegments(lines[j]);
+        // Form fill-in lines (`……`) are form paragraphs, not borderless data tables
+        if (lines[j].hasFillBlank) break;
+
+        const segs = splitLineIntoSegments(lines[j], isOcr);
         if (segs.length >= 2) {
-          // Ensure vertical spacing stays consistent with a table row
           if (
             runLines.length > 0 &&
-            lines[j].y - runLines[runLines.length - 1].line.y > lines[j].fontSize * 3.4
+            lines[j].y - runLines[runLines.length - 1].line.y > lines[j].fontSize * 3.2
           ) {
             break;
           }
@@ -512,15 +577,21 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
         }
       }
 
-      // Require >= 3 aligned rows (or >= 2 rows with >= 3 columns) to confirm borderless table
       const maxCols = runLines.reduce((m, r) => Math.max(m, r.segs.length), 0);
-      if ((runLines.length >= 3 && maxCols >= 2) || (runLines.length >= 2 && maxCols >= 3)) {
+      const minRowsNeeded = isOcr ? 3 : 2;
+      const qualifies =
+        (runLines.length >= 3 && maxCols >= 2) ||
+        (!isOcr && runLines.length >= minRowsNeeded && maxCols >= 3);
+
+      if (qualifies) {
         const colAnchors = clusterCoords(
           runLines.flatMap((r) => r.segs.map((s) => s.xStart)),
-          28
+          isOcr ? 36 : 28
         );
 
-        if (colAnchors.length >= 2 && colAnchors.length <= 10) {
+        const maxAllowedCols = isOcr ? 6 : 10;
+        if (colAnchors.length >= 2 && colAnchors.length <= maxAllowedCols) {
+          const candidateStats = createEmptyFixStats();
           const tableRows = runLines.map((r, rIdx) => {
             const cells = Array.from({ length: colAnchors.length }, () => ({
               parts: [],
@@ -530,7 +601,6 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
             }));
 
             for (const seg of r.segs) {
-              // Map segment to nearest column anchor
               let bestCol = 0;
               let bestDist = Infinity;
               for (let c = 0; c < colAnchors.length; c++) {
@@ -541,7 +611,7 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
                 }
               }
               const fixed = fixThaiText(seg.text, thaiFixOptions);
-              mergeFixStats(totalStats, fixed.stats);
+              mergeFixStats(candidateStats, fixed.stats);
               cells[bestCol].parts.push(fixed.text);
               cells[bestCol].rawParts.push(seg.text);
             }
@@ -557,32 +627,47 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
             }));
           });
 
-          // Estimate column ratios from anchors
-          const minX = Math.min(...runLines.map((r) => r.line.xStart));
-          const maxX = Math.max(...runLines.map((r) => r.line.xEnd));
-          const span = Math.max(100, maxX - minX);
-          const colRatios = colAnchors.map((anchor, idx) => {
-            const next = idx < colAnchors.length - 1 ? colAnchors[idx + 1] : maxX;
-            return Math.max(0.08, (next - anchor) / span);
-          });
+          // Density check: reject sparse OCR scatter masquerading as a table
+          let totalSlots = 0;
+          let filledSlots = 0;
+          for (const row of tableRows) {
+            for (const c of row) {
+              totalSlots++;
+              if (c.text.length > 0) filledSlots++;
+            }
+          }
+          const fillRatio = totalSlots > 0 ? filledSlots / totalSlots : 0;
+          const minFillRatio = isOcr ? 0.62 : 0.48;
 
-          blocks.push({
-            type: 'table',
-            source: 'borderless',
-            yTop: runLines[0].line.minY,
-            yBottom: runLines[runLines.length - 1].line.maxY,
-            colRatios,
-            hasHeader: true,
-            rows: tableRows,
-          });
+          if (fillRatio >= minFillRatio) {
+            mergeFixStats(totalStats, candidateStats);
+            const minX = Math.min(...runLines.map((r) => r.line.xStart));
+            const maxX = Math.max(...runLines.map((r) => r.line.xEnd));
+            const span = Math.max(100, maxX - minX);
+            const colRatios = colAnchors.map((anchor, idx) => {
+              const next = idx < colAnchors.length - 1 ? colAnchors[idx + 1] : maxX;
+              return Math.max(0.08, (next - anchor) / span);
+            });
 
-          i = j;
-          continue;
+            const { rows: prunedRows, colRatios: prunedRatios } = pruneEmptyTableColumns(tableRows, colRatios);
+
+            blocks.push({
+              type: 'table',
+              source: 'borderless',
+              yTop: runLines[0].line.minY,
+              yBottom: runLines[runLines.length - 1].line.maxY,
+              colRatios: prunedRatios,
+              hasHeader: true,
+              rows: prunedRows,
+            });
+
+            i = j;
+            continue;
+          }
         }
       }
     }
 
-    // Not a table: classify as heading or merge consecutive body lines into a paragraph
     const line = lines[i];
     const fixedFirst = fixThaiText(line.text, thaiFixOptions);
     mergeFixStats(totalStats, fixedFirst.stats);
@@ -599,7 +684,7 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
     const align = isCentered ? 'center' : isRightAligned ? 'right' : 'left';
 
     const sizeRatio = line.fontSize / (medianFontSize || 12);
-    const isShortLine = fixedFirst.text.length <= 120;
+    const isShortLine = fixedFirst.text.length <= 120 && !line.hasFillBlank;
     const isHeading = isShortLine && (sizeRatio >= 1.28 || (sizeRatio >= 1.12 && line.isBold));
 
     if (isHeading) {
@@ -618,21 +703,21 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
       continue;
     }
 
-    // Merge consecutive wrapped paragraph lines that share similar font size & small vertical gap
+    // Merge consecutive wrapped paragraph lines (do not merge distinct form fill-in lines)
     const paraLines = [{ raw: line.text, fixed: fixedFirst.text, line }];
     let k = i + 1;
-    while (k < lines.length) {
+    while (k < lines.length && !line.hasFillBlank) {
       const prev = paraLines[paraLines.length - 1].line;
       const next = lines[k];
 
-      // Stop if next line looks like a table row, heading, bullet/numbered item, or big vertical gap
-      if (detectTables && splitLineIntoSegments(next).length >= 2) break;
+      if (next.hasFillBlank) break;
+      if (detectTables && splitLineIntoSegments(next, isOcr).length >= 2) break;
       const vGap = next.y - prev.y;
       if (vGap > prev.fontSize * 1.95) break;
       if (next.fontSize / (medianFontSize || 12) >= 1.22) break;
 
       const fixedNext = fixThaiText(next.text, thaiFixOptions);
-      const startsList = /^([•●◦▪\-–—]|\d+[.)]|[ก-ฮ][.)]|ข้อ\s*\d+|ส่วนที่\s*\d+)/.test(fixedNext.text);
+      const startsList = /^([•●◦▪☐☑□■\-–—]|\d+[.)]|[ก-ฮ][.)]|ข้อ\s*\d+|ส่วนที่\s*\d+)/.test(fixedNext.text);
       const isIndentedNewPara = next.xStart - prev.xStart > prev.fontSize * 1.8;
       const prevLooksShort = prev.xEnd < pageWidth * 0.62 && align === 'left';
 
@@ -645,7 +730,6 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
       k++;
     }
 
-    // Join wrapped lines: Thai text wraps without spaces unless English/digits meet
     let joinedFixed = paraLines[0].fixed;
     let joinedRaw = paraLines[0].raw;
     for (let m = 1; m < paraLines.length; m++) {
@@ -671,7 +755,6 @@ export function buildPageBlocks(textItems, vectorLines, options = {}) {
     i = k;
   }
 
-  // Sort all blocks (ruled tables, borderless tables, headings, paragraphs) in visual top-to-bottom order
   blocks.sort((a, b) => a.yTop - b.yTop);
 
   return { blocks, stats: totalStats };
