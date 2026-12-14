@@ -1,0 +1,20 @@
+{
+  "name": "thai-pdf-to-word",
+  "version": "1.0.0",
+  "description": "Client-side Thai PDF to Word (.docx) converter with PUA/Sara Am repair, table detection, and in-browser Thai OCR",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "thai",
+    "pdf-to-word",
+    "docx",
+    "pua",
+    "sara-am",
+    "ocr",
+    "tesseract",
+    "pdfjs"
+  ],
+  "license": "MIT"
+}

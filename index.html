@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thai PDF to Word — แปลง PDF ภาษาไทยเป็น Word ซ่อม PUA สระอำ ตาราง และ Thai OCR</title>
+  <meta
+    name="description"
+    content="เครื่องมือแปลงไฟล์ PDF ภาษาไทยเป็น Microsoft Word (.docx) ฟรีในเบราว์เซอร์ 100% ซ่อมฟอนต์ไทย PUA (U+F700-F71A), สระอำแยก, วรรณยุกต์สลับ, ตรวจจับตาราง และ Thai OCR โดยไม่อัปโหลดไฟล์ขึ้นเซิร์ฟเวอร์"
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231c4b82'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700' font-size='28'%3E%E0%B9%84%E0%B8%97%E0%B8%A2%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Sarabun:wght@400;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./">
+        <span class="brand-mark" aria-hidden="true">ไทย</span>
+        <span>Thai PDF to Word</span>
+      </a>
+      <div class="topbar-meta">
+        <span class="privacy-note">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          ประมวลผลในเบราว์เซอร์ 100% ไม่อัปโหลดไฟล์
+        </span>
+        <a
+          class="repo-link"
+          href="https://github.com/Solakung/thai-pdf-to-word"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>แปลง PDF ภาษาไทยเป็น Word (.docx)</h1>
+      <p>
+        แก้ปัญหาภาษาไทยเพี้ยนจากไฟล์ PDF อัตโนมัติ ทั้งอักขระ PUA, สระอำแยก (ํ+า), วรรณยุกต์สลับตำแหน่ง
+        พร้อมตรวจจับตารางและอ่านเอกสารสแกนด้วย Thai OCR ทำงานบนเครื่องของคุณทั้งหมด
+      </p>
+    </section>
+
+    <div class="workbench">
+      <!-- Left Panel: Input & Conversion Settings -->
+      <aside class="panel controls-panel" aria-label="ตั้งค่าการแปลงไฟล์">
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="pdf-file-input" accept="application/pdf,.pdf" aria-label="เลือกไฟล์ PDF" />
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="12" y1="18" x2="12" y2="12"></line>
+              <polyline points="9 15 12 12 15 15"></polyline>
+            </svg>
+          </div>
+          <div class="dropzone-title">ลากไฟล์ PDF มาวาง หรือคลิกเพื่อเลือกไฟล์</div>
+          <div class="dropzone-sub">รองรับไฟล์ PDF ภาษาไทยทั้งแบบมีข้อความและเอกสารสแกน</div>
+        </div>
+
+        <div class="file-selected" id="selected-file-box" hidden>
+          <div class="file-meta">
+            <div class="file-name" id="selected-file-name"></div>
+            <div class="file-size" id="selected-file-size"></div>
+          </div>
+          <button type="button" class="btn-icon-clear" id="clear-file-btn" title="ล้างไฟล์ที่เลือก">ล้าง</button>
+        </div>
+
+        <div class="sample-row">
+          <button type="button" class="btn-sample" id="load-sample-digital-btn">
+            ลอง PDF ตัวอย่าง (PUA + ตาราง)
+          </button>
+          <button type="button" class="btn-sample" id="load-sample-ocr-btn">
+            ลองตัวอย่าง + Thai OCR (2 หน้า)
+          </button>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">โหมดการอ่านเอกสาร</span>
+          <div class="segmented" role="radiogroup" aria-label="โหมดการอ่านเอกสาร">
+            <input type="radio" name="conv-mode" id="mode-auto" value="auto" checked />
+            <label for="mode-auto">อัตโนมัติ</label>
+
+            <input type="radio" name="conv-mode" id="mode-text" value="text" />
+            <label for="mode-text">ข้อความ PDF</label>
+
+            <input type="radio" name="conv-mode" id="mode-ocr" value="ocr" />
+            <label for="mode-ocr">Thai OCR ทุกหน้า</label>
+          </div>
+          <p class="mode-hint" id="mode-hint">
+            ดึงข้อความจาก PDF โดยตรง และสลับใช้ Thai OCR อัตโนมัติเฉพาะหน้าที่เป็นภาพสแกนหรือฟอนต์อ่านไม่ได้
+          </p>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">การซ่อมภาษาไทยและโครงสร้าง</span>
+          <div class="check-list">
+            <label class="check-item">
+              <input type="checkbox" id="opt-fix-pua" checked />
+              <span>
+                ซ่อม PUA (U+F700–F71A / Mac) และ TIS-620
+                <small>แก้สระลอย วรรณยุกต์หาย และอักขระต่างดาวจากฟอนต์ไทยเก่า</small>
+              </span>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="opt-fix-sara-am" checked />
+              <span>
+                รวมสระอำ (ํ+า → ำ) และเรียงลำดับวรรณยุกต์
+                <small>แก้ นํ้า → น้ำ, เเ → แ, ก่ี → กี่ และลบช่องว่างก่อนสระ</small>
+              </span>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="opt-detect-tables" checked />
+              <span>
+                ตรวจจับและสร้างตาราง Word จริง
+                <small>รองรับทั้งตารางมีเส้นขอบเวกเตอร์และตารางจัดคอลัมน์</small>
+              </span>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="opt-page-breaks" checked />
+              <span>คงการขึ้นหน้าใหม่ตามต้นฉบับ (Page Break)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">รูปแบบไฟล์ Word (.docx)</span>
+          <div class="grid-3">
+            <div>
+              <select class="select" id="opt-font-family" aria-label="ฟอนต์ภาษาไทยใน Word">
+                <option value="TH Sarabun New" selected>TH Sarabun New</option>
+                <option value="Sarabun">Sarabun</option>
+                <option value="Cordia New">Cordia New</option>
+                <option value="Angsana New">Angsana New</option>
+                <option value="Noto Sans Thai">Noto Sans Thai</option>
+              </select>
+            </div>
+            <div>
+              <select class="select" id="opt-font-size" aria-label="ขนาดตัวอักษร">
+                <option value="16" selected>16 pt</option>
+                <option value="15">15 pt</option>
+                <option value="14">14 pt</option>
+                <option value="12">12 pt</option>
+              </select>
+            </div>
+            <div>
+              <select class="select" id="opt-page-size" aria-label="ขนาดหน้ากระดาษ">
+                <option value="A4" selected>A4</option>
+                <option value="Letter">Letter</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <details class="advanced-box">
+          <summary>ตั้งค่าเพิ่มเติม (ช่วงหน้า &amp; Thai OCR)</summary>
+          <div class="advanced-content">
+            <div class="field-group">
+              <label class="field-label" for="opt-page-range">ช่วงหน้าที่ต้องการแปลง (เว้นว่าง = ทุกหน้า)</label>
+              <input class="input" id="opt-page-range" type="text" placeholder="เช่น 1-3, 5, 8-10" />
+            </div>
+            <div class="grid-2">
+              <div class="field-group">
+                <label class="field-label" for="opt-ocr-lang">ภาษา OCR</label>
+                <select class="select" id="opt-ocr-lang">
+                  <option value="tha+eng" selected>ไทย + อังกฤษ</option>
+                  <option value="tha">ภาษาไทยล้วน</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="opt-ocr-scale">ความคมชัด OCR</label>
+                <select class="select" id="opt-ocr-scale">
+                  <option value="2.0">2.0x (เร็ว)</option>
+                  <option value="2.5" selected>2.5x (แนะนำ)</option>
+                  <option value="3.0">3.0x (คมชัดสูง)</option>
+                </select>
+              </div>
+            </div>
+            <label class="check-item">
+              <input type="checkbox" id="opt-ocr-enhance" checked />
+              <span>ปรับคอนทราสต์และลดพื้นหลังก่อนทำ Thai OCR</span>
+            </label>
+          </div>
+        </details>
+
+        <div class="actions-stack">
+          <button type="button" class="btn btn-primary" id="convert-btn" disabled>
+            แปลงเป็น Word (.docx)
+          </button>
+          <button type="button" class="btn btn-danger-outline" id="cancel-btn" hidden>
+            ยกเลิก
+          </button>
+        </div>
+
+        <div class="progress-box" id="progress-box" hidden aria-live="polite">
+          <div class="progress-top">
+            <span class="progress-label" id="progress-label">กำลังเตรียมเอกสาร...</span>
+            <span class="progress-pct" id="progress-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="alert-error" id="error-box" role="alert" hidden></div>
+      </aside>
+
+      <!-- Right Panel: Live Preview, Repair Report, Quick Fixer -->
+      <section class="panel workspace-panel" aria-label="ผลลัพธ์และเครื่องมือตรวจสอบ">
+        <div class="tabs-bar">
+          <div class="tabs-list" role="tablist">
+            <button
+              type="button"
+              class="tab-btn"
+              id="tab-preview"
+              role="tab"
+              aria-selected="true"
+              aria-controls="panel-preview"
+            >
+              ตัวอย่างเอกสาร
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              id="tab-report"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-report"
+            >
+              รายงานการซ่อมไทย
+              <span class="tab-badge" id="report-fix-badge" hidden>0</span>
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              id="tab-quick"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-quick"
+            >
+              ซ่อมข้อความไทยด่วน
+            </button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Document Preview -->
+        <div class="tab-panel" id="panel-preview" role="tabpanel" aria-labelledby="tab-preview">
+          <div class="result-toolbar" id="result-toolbar" hidden>
+            <div class="stats-strip" id="result-stats"></div>
+            <div class="export-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-all-btn">
+                คัดลอกข้อความ
+              </button>
+              <button type="button" class="btn btn-success btn-sm" id="download-docx-btn">
+                ดาวน์โหลด .docx
+              </button>
+            </div>
+          </div>
+
+          <div class="empty-state" id="preview-empty">
+            <h2>พร้อมแปลงเอกสาร PDF ภาษาไทยของคุณ</h2>
+            <p>
+              เลือกไฟล์ PDF ทางด้านซ้าย หรือกดปุ่ม <strong>ลอง PDF ตัวอย่าง</strong>
+              เพื่อทดสอบการซ่อม PUA/สระอำ การตรวจจับตาราง และ Thai OCR ในเบราว์เซอร์ได้ทันที
+            </p>
+            <div class="capability-list">
+              <div class="capability-item">
+                <strong>ซ่อม PUA &amp; สระอำ</strong>
+                <span>แปลงรหัส PUA (U+F700–F71A, Mac) รวม ํ+า เป็น ำ และจัดเรียงวรรณยุกต์ให้ถูกต้อง</span>
+              </div>
+              <div class="capability-item">
+                <strong>แปลงเป็นตาราง Word จริง</strong>
+                <span>ตรวจจับตารางจากเส้นเวกเตอร์และคอลัมน์ พร้อมรองรับเซลล์ผสานและการจัดชิด</span>
+              </div>
+              <div class="capability-item">
+                <strong>Thai OCR ในเบราว์เซอร์</strong>
+                <span>อ่านไฟล์สแกนด้วย Tesseract.js WASM อัตโนมัติ พร้อมกำหนดฟอนต์ Complex Script (w:cs)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="preview-pages" id="preview-pages"></div>
+        </div>
+
+        <!-- Tab 2: Thai Repair Report -->
+        <div class="tab-panel" id="panel-report" role="tabpanel" aria-labelledby="tab-report" hidden>
+          <div class="empty-state" id="report-empty">
+            <h2>ยังไม่มีรายงานการซ่อม</h2>
+            <p>เมื่อแปลงไฟล์ PDF แล้ว ระบบจะสรุปจำนวนอักขระ PUA, สระอำ และวรรณยุกต์ที่ซ่อม พร้อมเทียบก่อน–หลังที่นี่</p>
+          </div>
+          <div id="report-content" hidden>
+            <div class="fix-summary-grid" id="fix-summary-grid"></div>
+            <div class="diff-list" id="diff-list"></div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Quick Thai Text Fixer -->
+        <div class="tab-panel" id="panel-quick" role="tabpanel" aria-labelledby="tab-quick" hidden>
+          <div class="quick-fixer">
+            <div class="quick-presets">
+              <span>ตัวอย่างข้อความเสีย:</span>
+              <button type="button" class="btn-sample" id="quick-preset-pua" style="flex: 0 0 auto;">
+                PUA + สระอำแยก
+              </button>
+              <button type="button" class="btn-sample" id="quick-preset-tis" style="flex: 0 0 auto;">
+                TIS-620 ต่างดาว
+              </button>
+              <button type="button" class="btn-sample" id="quick-preset-ocr" style="flex: 0 0 auto;">
+                ช่องว่าง OCR + เเ
+              </button>
+            </div>
+
+            <div class="quick-grid">
+              <div class="field-group">
+                <label class="field-label" for="quick-input">วางข้อความที่คัดลอกจาก PDF (ก่อนซ่อม)</label>
+                <textarea
+                  class="textarea"
+                  id="quick-input"
+                  placeholder="วางข้อความภาษาไทยที่มีปัญหา PUA, นํ้า, สําคัญ, ก่ี, เเ ..."
+                ></textarea>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="quick-output">ข้อความที่ซ่อมแล้ว (Unicode ไทยมาตรฐาน)</label>
+                <textarea class="textarea" id="quick-output" readonly></textarea>
+              </div>
+            </div>
+
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
+              <div class="stats-strip" id="quick-stats"></div>
+              <div style="display: flex; gap: 0.5rem;">
+                <label class="check-item" style="align-items: center; margin-right: 0.4rem;">
+                  <input type="checkbox" id="quick-ocr-mode" style="margin-top: 0;" />
+                  <span style="font-size: 0.82rem;">โหมดลบช่องว่าง OCR</span>
+                </label>
+                <button type="button" class="btn btn-primary btn-sm" id="quick-copy-btn">
+                  คัดลอกผลลัพธ์
+                </button>
+              </div>
+            </div>
+
+            <div class="codepoint-inspector" id="quick-inspector" hidden>
+              <strong>ตรวจพบรหัสอักขระผิดปกติ (Unicode Codepoints):</strong>
+              <div class="codepoint-chips" id="quick-inspector-chips"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <span>Thai PDF to Word — เปิดซอร์สโค้ดใช้งานฟรี (PDF.js + Tesseract.js + OOXML Thai Complex Script)</span>
+    <span>รองรับฟอนต์ TH Sarabun New, Sarabun, Cordia New, Angsana New</span>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
